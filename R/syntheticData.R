@@ -282,18 +282,13 @@ aggregate_synthpop_replicates <- function(syn_object, reference,
 #' Utility is evaluated on the final synthetic dataset (after replicate
 #' selection and calibration), so the measures describe the data the
 #' user actually saves. Both datasets are coerced to plain data.frames with
-#' character columns as factors, and JASP-encoded column names are decoded so
-#' plot and table labels show the names the user sees.
+#' character columns as factors. Column names stay JASP-encoded; JASP decodes
+#' them in table cells and plots.
 prepare_utility_data <- function(original, synthetic) {
-  original  <- prepare_for_synthpop(as.data.frame(original))
-  synthetic <- prepare_for_synthpop(as.data.frame(synthetic))
-  decoded <- tryCatch(
-    jaspBase::decodeColNames(names(original)),
-    error = function(e) names(original)
+  list(
+    original  = prepare_for_synthpop(as.data.frame(original)),
+    synthetic = prepare_for_synthpop(as.data.frame(synthetic))
   )
-  names(original)  <- decoded
-  names(synthetic) <- decoded
-  list(original = original, synthetic = synthetic)
 }
 
 #' Compare synthetic and original distributions with synthpop::compare().
