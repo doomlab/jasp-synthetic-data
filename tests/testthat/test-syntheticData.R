@@ -321,3 +321,21 @@ test_that("outputs are dropped when an option they depend on changes", {
   expect_equal(kept_after(list(overallUtility = FALSE)), setdiff(outputs, "overallUtility"))
   expect_equal(kept_after(list(variables = list())), character(0))
 })
+
+test_that("every synthesis method handles ordinal variables and keeps their order", {
+  # The ordinal column must not be last: that is where syn.ctree() fails
+  ds <- utility_dataset()
+  set.seed(5)
+  ds <- cbind(age = factor(sample(18:25, nrow(ds), replace = TRUE), ordered = TRUE), ds)
+
+  for (method in c("cart", "ctree", "parametric")) {
+    results <- make_results_env()
+    syn_main(results, ds, options = list(
+      variables = names(ds), seed = 42L, synthpopMethod = method,
+      comparisonPlots = FALSE
+    ))
+    age <- results[["synthetic"]]$age
+    expect_true(is.ordered(age), info = method)
+    expect_equal(levels(age), levels(ds$age), info = method)
+  }
+})

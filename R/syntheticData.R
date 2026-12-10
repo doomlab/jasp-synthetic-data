@@ -454,6 +454,13 @@ syntheticData <- function(jaspResults, dataset, options, state, ...) {
     #      rather than treating strings as continuous via pmm.
     dat_for_syn <- prepare_for_synthpop(dat)
 
+    # synthpop's syn.ctree() fails on ordered factors; the ordering is
+    # restored from `dat` in aggregate_synthpop_replicates()
+    if (identical(method, "ctree")) {
+      isOrd <- vapply(dat_for_syn, is.ordered, logical(1))
+      dat_for_syn[isOrd] <- lapply(dat_for_syn[isOrd], factor, ordered = FALSE)
+    }
+
     synthpop_args <- list(
       data          = dat_for_syn,
       m             = n_simulations,
