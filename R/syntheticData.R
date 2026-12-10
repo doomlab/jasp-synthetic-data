@@ -318,6 +318,31 @@ compare_synthetic <- function(original, synthetic) {
   )
 }
 
+#' Restyle synthpop's comparison plot to look like other JASP plots.
+#'
+#' The font sizes are smaller than JASP's defaults because each panel is
+#' small, and at most `max_labels` x-axis labels are shown per panel so the
+#' bins of continuous variables stay readable.
+style_comparison_plot <- function(plot, max_labels = 10L) {
+  thin_labels <- function(labels) {
+    labels[seq(1L, length(labels), by = max(1L, ceiling(length(labels) / max_labels)))]
+  }
+
+  plot +
+    ggplot2::scale_x_discrete(breaks = thin_labels) +
+    jaspGraphs::geom_rangeframe() +
+    jaspGraphs::themeJaspRaw(legend.position = "top") +
+    ggplot2::theme(
+      text          = ggplot2::element_text(size = 13),
+      axis.text.x   = ggplot2::element_text(size = 10, angle = 45, hjust = 1),
+      axis.text.y   = ggplot2::element_text(size = 10),
+      strip.text    = ggplot2::element_text(size = 12),
+      legend.text   = ggplot2::element_text(size = 12),
+      legend.title  = ggplot2::element_blank(),
+      panel.spacing = grid::unit(1.5, "lines")
+    )
+}
+
 syntheticData <- function(jaspResults, dataset, options, state, ...) {
   requestedCols <- options$variables
   if (is.list(requestedCols))
@@ -627,7 +652,7 @@ syntheticData <- function(jaspResults, dataset, options, state, ...) {
         if (is.null(compareResult)) {
           comparePlot$setError(paste("Could not create plots:", compareError))
         } else {
-          comparePlot$plotObject <- compareResult$plots
+          comparePlot$plotObject <- style_comparison_plot(compareResult$plots)
         }
         comparePlot$dependOn(c(synthDeps, "comparisonPlots"))
         jaspResults[["comparisonPlots"]] <- comparePlot
