@@ -355,3 +355,52 @@ test_that("every synthesis method handles ordinal variables and keeps their orde
     expect_equal(levels(age), levels(ds$age), info = method)
   }
 })
+
+test_that("synthetic data are reused until the data or synthesis options change", {
+  work <- tempfile()
+  dir.create(work)
+  old <- setwd(work)
+  on.exit(setwd(old))
+
+  ds      <- utility_dataset()
+  options <- list(
+    variables = names(ds), seed = 42L, rowCountMode = "same", n = 100L,
+    synthpopMethod = "cart", utilityTable = TRUE, overallUtility = FALSE,
+    comparisonPlots = FALSE, fileFull = ""
+  )
+  cpp     <- new_jasp_results(options)
+  results <- jaspBase:::jaspResultsR$new(cpp)
+  run <- function(change = list(), data = ds) {
+    options <<- utils::modifyList(options, change)
+    cpp$changeOptions(as_json(options))
+    getFromNamespace("syntheticData", "jaspSyntheticData")(results, data, options = options)
+  }
+
+  generate <- getFromNamespace("generate_synthetic", "jaspSyntheticData")
+  calls    <- 0L
+  testthat::local_mocked_bindings(
+    generate_synthetic = function(...) {
+      calls <<- calls + 1L
+      generate(...)
+    },
+    .package = "jaspSyntheticData"
+  )
+
+  run()
+  expect_equal(calls, 1L)
+
+  csv <- file.path(work, "synthetic.csv")
+  run(list(overallUtility = TRUE, fileFull = csv))
+  run(list(utilityTable = FALSE))
+  expect_equal(calls, 1L)
+  expect_equal(nrow(utils::read.csv(csv)), nrow(ds))
+  expect_false(is.null(results[["overallUtility"]]))
+
+  run(list(seed = 43L))
+  expect_equal(calls, 2L)
+
+  changed      <- ds
+  changed$x[1] <- changed$x[1] + 1
+  run(data = changed)
+  expect_equal(calls, 3L)
+})
