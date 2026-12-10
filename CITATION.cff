@@ -16,7 +16,7 @@ authors:
     email: buchananlab@gmail.com
     affiliation: Harrisburg University of Science and Technology
     orcid: "https://orcid.org/0000-0002-9689-4189"
-version: 0.2.0
+version: 0.2.1
 doi: 10.5281/zenodo.23075931
 identifiers:
   - type: doi
@@ -30,7 +30,7 @@ identifiers:
     description: "DOI for version 0.2.0"
 license: GPL-2.0-or-later
 repository-code: "https://github.com/doomlab/jasp-synthetic-data"
-url: "https://github.com/doomlab/jasp-synthetic-data"
+url: "https://github.com/jasp-stats-modules/jaspSyntheticData"
 keywords:
   - JASP
   - synthetic data

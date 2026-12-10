@@ -1,8 +1,8 @@
 Package: jaspSyntheticData
 Type: Package
 Title: Generate Synthetic Data in JASP
-Version: 0.2.0
-Date: 2026-10-01
+Version: 0.2.1
+Date: 2026-12-10
 Authors@R:
     person("Erin M.", "Buchanan", email = "buchananlab@gmail.com",
            role = c("aut", "cre"),
@@ -12,7 +12,7 @@ Description: A JASP module that generates synthetic versions of a dataset with
     in its original form. It reports per-variable and overall utility
     (pMSE and standardized pMSE), plots original and synthetic distributions,
     and exports the synthetic dataset as a CSV file.
-URL: https://github.com/doomlab/jasp-synthetic-data
+URL: https://github.com/jasp-stats-modules/jaspSyntheticData
 BugReports: https://github.com/doomlab/jasp-synthetic-data/issues
 License: GPL (>= 2)
 Encoding: UTF-8

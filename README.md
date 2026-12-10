@@ -7,7 +7,7 @@ jaspSyntheticData is a JASP module for generating synthetic versions of a datase
 ## Highlights
 
 - **Synthesis with synthpop.** Each variable is generated from the variables before it, using CART (the synthpop default), conditional trees, or parametric models chosen by variable type.
-- **Utility by variable.** A table of the propensity score mean squared error (pMSE) and standardized pMSE (S_pMSE) for each variable. pMSE values near 0 and S_pMSE values near 1 indicate good utility.
+- **Utility by variable.** A table of the propensity score mean squared error (pMSE) and standardized pMSE (S_pMSE) for each variable. pMSE values near 0 and S_pMSE values near 1 indicate good utility. Each variable is compared separately, so this table does not check relationships between variables; use Overall utility for that.
 - **Distribution comparison plots.** One figure comparing the original and synthetic distributions of every selected variable.
 - **Overall utility (optional).** pMSE and S_pMSE from a model using all variables at once, which checks whether relationships between variables are preserved.
 - **Export.** Save the synthetic dataset as a CSV file with the variable names shown in JASP.
@@ -17,12 +17,11 @@ Utility is computed on the final synthetic dataset, so the measures describe the
 ## How the synthetic data are built
 
 1. Character columns are converted to factors, and numeric columns with few distinct values (5 or fewer) are treated as categorical.
-2. `synthpop::syn()` generates several synthetic datasets with the chosen method.
-3. One synthetic dataset is selected at random and kept whole, so every row's values come from the same synthesis draw.
-4. Within each combination of categorical values, numeric columns are rescaled so their means and standard deviations match the original data, and values are kept within the observed range. Columns that contain only whole numbers in the original data (such as ages or rating scales) are rounded back to whole numbers.
-5. Discrete numeric columns are snapped back to observed values.
+2. `synthpop::syn()` generates one synthetic dataset with the chosen method.
+3. Within each combination of categorical values, numeric columns are rescaled toward the means and standard deviations of the original data, and values are kept within the observed range. Columns that contain only whole numbers in the original data (such as ages or rating scales) are then rounded back to whole numbers. The match is approximate: keeping values in range and rounding can both move the means and standard deviations away from the original ones.
+4. Discrete numeric columns are snapped back to observed values.
 
-A single selected variable is generated without synthpop by sampling from its observed distribution.
+A single selected variable is generated without synthpop by sampling its observed values with replacement, including missing values. The synthetic column therefore contains real values from the original data, so check for rare or identifying values before sharing it.
 
 ## Options
 
@@ -52,7 +51,7 @@ To load it in JASP during development, see [Adding your own modules to JASP](htt
 1. Open a dataset in JASP and choose **Synthetic Data** from the module menu.
 2. Move the variables you want to synthesize into the **Variables** box.
 3. Set the seed, synthesis method, and any other options.
-4. Check the utility table and comparison plots to judge whether the synthetic data are close enough to the original for your purpose.
+4. Check the utility table and comparison plots to judge whether each variable's distribution is close enough to the original for your purpose. These look at one variable at a time, so also turn on Overall utility if relationships between variables matter.
 5. Under **Save synthetic dataset**, pick a file path to export the CSV.
 
 ## Development

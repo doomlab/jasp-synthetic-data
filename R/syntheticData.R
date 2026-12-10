@@ -3,9 +3,8 @@
 #' This analysis inspects the selected variables of the active JASP dataset,
 #' reports whether each column is treated as continuous or categorical, and
 #' generates synthetic data using the synthpop package. Categorical variables
-#' are properly modelled via CART (or the user-selected method) and aggregated
-#' across replicates by randomly selecting one replicate per categorical column,
-#' preserving both marginal distributions and inter-variable associations.
+#' are properly modelled via CART (or the user-selected method), preserving both
+#' marginal distributions and inter-variable associations.
 #'
 #' Expected options (from QML):
 #' - variables: character vector of column names to use
@@ -34,38 +33,14 @@ clamp_numeric <- function(values, reference) {
 
 #' Generate synthetic data for a single column without synthpop.
 #'
-#' - Categorical / factor / character: sample with observed category probabilities.
-#' - Integer: round-sample from Normal(mean, sd), clamped to observed [min, max].
-#' - Numeric: sample from Normal(mean, sd), clamped to observed [min, max].
+#' Samples the observed entries with replacement, as synthpop does for the
+#' first variable it synthesizes. This keeps the shape of the distribution,
+#' the column type, and (in expectation) the proportion of missing values.
 synthesize_single_column <- function(col_data, n, seed = 123L) {
   set.seed(seed)
-  values <- col_data[!is.na(col_data)]
-
-  if (is.factor(col_data) || is.character(col_data) || is.logical(col_data)) {
-    tbl   <- table(values)
-    probs <- as.numeric(tbl) / sum(tbl)
-    out   <- sample(names(tbl), size = n, replace = TRUE, prob = probs)
-    if (is.factor(col_data)) {
-      out <- factor(out, levels = levels(col_data), ordered = is.ordered(col_data))
-    } else if (is.logical(col_data)) {
-      out <- as.logical(out)
-    }
-    return(out)
-  }
-
-  mu  <- mean(values, na.rm = TRUE)
-  sdev <- stats::sd(values, na.rm = TRUE)
-  lo  <- min(values, na.rm = TRUE)
-  hi  <- max(values, na.rm = TRUE)
-
-  if (is.na(sdev) || sdev == 0) {
-    out <- rep(mu, n)
-  } else {
-    out <- stats::rnorm(n, mean = mu, sd = sdev)
-  }
-  out <- pmin(pmax(out, lo), hi)
-
-  if (is.integer(col_data)) as.integer(round(out)) else out
+  out <- col_data[sample.int(length(col_data), size = n, replace = TRUE)]
+  if (is.numeric(out)) out[is.nan(out)] <- NA  # report NaN as ordinary missing
+  out
 }
 
 #' Prepare a data.frame for synthpop
@@ -282,18 +257,13 @@ aggregate_synthpop_replicates <- function(syn_object, reference,
 #' Utility is evaluated on the final synthetic dataset (after replicate
 #' selection and calibration), so the measures describe the data the
 #' user actually saves. Both datasets are coerced to plain data.frames with
-#' character columns as factors, and JASP-encoded column names are decoded so
-#' plot and table labels show the names the user sees.
+#' character columns as factors. Column names stay JASP-encoded; JASP decodes
+#' them in table cells and plots.
 prepare_utility_data <- function(original, synthetic) {
-  original  <- prepare_for_synthpop(as.data.frame(original))
-  synthetic <- prepare_for_synthpop(as.data.frame(synthetic))
-  decoded <- tryCatch(
-    jaspBase::decodeColNames(names(original)),
-    error = function(e) names(original)
+  list(
+    original  = prepare_for_synthpop(as.data.frame(original)),
+    synthetic = prepare_for_synthpop(as.data.frame(synthetic))
   )
-  names(original)  <- decoded
-  names(synthetic) <- decoded
-  list(original = original, synthetic = synthetic)
 }
 
 #' Compare synthetic and original distributions with synthpop::compare().
@@ -323,66 +293,33 @@ compare_synthetic <- function(original, synthetic) {
   )
 }
 
-syntheticData <- function(jaspResults, dataset, options, state, ...) {
-  requestedCols <- options$variables
-  if (is.list(requestedCols))
-    requestedCols <- unlist(requestedCols, use.names = FALSE)
-  if (is.null(requestedCols))
-    requestedCols <- character(0)
-  requestedCols <- trimws(requestedCols)
-  requestedCols <- requestedCols[nzchar(requestedCols)]
-
-  if (length(requestedCols) == 0L) {
-    if (requireNamespace("jaspBase", quietly = TRUE)) {
-      placeholder <- jaspBase::createJaspTable(title = "Variable Types")
-      placeholder$addColumnInfo(name = "info", title = "Info", type = "string")
-      placeholder$setData(data.frame(info = "No variables selected. Please select at least one variable."))
-      jaspResults[["variableTypes"]] <- placeholder
-    }
-    return(invisible())
+#' Restyle synthpop's comparison plot to look like other JASP plots.
+#'
+#' The font sizes are smaller than JASP's defaults because each panel is
+#' small, and at most `max_labels` x-axis labels are shown per panel so the
+#' bins of continuous variables stay readable.
+style_comparison_plot <- function(plot, max_labels = 10L) {
+  thin_labels <- function(labels) {
+    labels[seq(1L, length(labels), by = max(1L, ceiling(length(labels) / max_labels)))]
   }
 
-  # --- 1) Get data -----------------------------------------------------------
-  if (missing(dataset) || is.null(dataset)) {
-    if (requireNamespace("jaspBase", quietly = TRUE)) {
-      cols <- try(requestedCols, silent = TRUE)
-      dataset <- jaspBase::readDatasetToEnd(
-        columns = if (!inherits(cols, "try-error") && length(cols) > 0) cols else NULL
-      )
-    } else {
-      stop("Dataset not provided and jaspBase not available.")
-    }
-  }
-
-  selectedCols <- if (length(requestedCols) > 0) requestedCols else names(dataset)
-  selectedCols <- intersect(selectedCols, names(dataset))
-  dat <- dataset[, selectedCols, drop = FALSE]
-  if (ncol(dat) > 0L) {
-    names(dat) <- selectedCols
-  }
-
-  hasSynthpop <- requireNamespace("synthpop", quietly = TRUE)
-  if (!hasSynthpop) {
-    stop("The synthpop package is required to generate synthetic data.")
-  }
-
-  if (missing(state) || is.null(state) || !is.environment(state)) {
-    state <- new.env(parent = emptyenv())
-  }
-
-  # --- 2) Classify variables -------------------------------------------------
-  if (ncol(dat) == 0L) {
-    typeInfo <- data.frame(variable = character(), type = character(), stringsAsFactors = FALSE)
-  } else {
-    isNum <- vapply(dat, is.numeric, FUN.VALUE = logical(1))
-    typeInfo <- data.frame(
-      variable = names(dat),
-      type     = ifelse(isNum, "Continuous", "Categorical"),
-      stringsAsFactors = FALSE
+  plot +
+    ggplot2::scale_x_discrete(breaks = thin_labels) +
+    jaspGraphs::geom_rangeframe() +
+    jaspGraphs::themeJaspRaw(legend.position = "top") +
+    ggplot2::theme(
+      text          = ggplot2::element_text(size = 13),
+      axis.text.x   = ggplot2::element_text(size = 10, angle = 45, hjust = 1),
+      axis.text.y   = ggplot2::element_text(size = 10),
+      strip.text    = ggplot2::element_text(size = 12),
+      legend.text   = ggplot2::element_text(size = 12),
+      legend.title  = ggplot2::element_blank(),
+      panel.spacing = grid::unit(1.5, "lines")
     )
-  }
+}
 
-  # --- 3) Generate synthetic data --------------------------------------------
+#' Generate the synthetic version of the selected columns.
+generate_synthetic <- function(dat, options) {
   seed     <- options$seed %||% 123L
   rowCountMode <- options$rowCountMode %||% "same"
   if (identical(rowCountMode, "same")) {
@@ -429,7 +366,7 @@ syntheticData <- function(jaspResults, dataset, options, state, ...) {
     numericCols    <- setdiff(numericCols, discreteNumericCols)
     categoricalCols <- setdiff(names(dat), numericCols)  # includes discreteNumericCols
 
-    n_simulations <- options$nSimulations %||% options$m %||% 5L
+    n_simulations <- options$nSimulations %||% options$m %||% 1L
     n_simulations <- suppressWarnings(as.integer(n_simulations))
     if (is.na(n_simulations) || n_simulations <= 0L) {
       n_simulations <- 1L
@@ -448,6 +385,13 @@ syntheticData <- function(jaspResults, dataset, options, state, ...) {
     #      the package fits an appropriate categorical model (polyreg / cart)
     #      rather than treating strings as continuous via pmm.
     dat_for_syn <- prepare_for_synthpop(dat)
+
+    # synthpop's syn.ctree() fails on ordered factors; the ordering is
+    # restored from `dat` in aggregate_synthpop_replicates()
+    if (identical(method, "ctree")) {
+      isOrd <- vapply(dat_for_syn, is.ordered, logical(1))
+      dat_for_syn[isOrd] <- lapply(dat_for_syn[isOrd], factor, ordered = FALSE)
+    }
 
     synthpop_args <- list(
       data          = dat_for_syn,
@@ -477,7 +421,7 @@ syntheticData <- function(jaspResults, dataset, options, state, ...) {
     # Pass original `dat` (not dat_for_syn) as reference so type metadata
     # (integer, ordered factor, logical) round-trips correctly.
     # cat_cols / num_cols allow calibrate_conditional_moments to correct
-    # within-category means and SDs on the chosen replicate.
+    # within-category means and SDs on the synthetic data.
     syn <- aggregate_synthpop_replicates(
       synthpop_call, dat,
       cat_cols = categoricalCols,
@@ -486,7 +430,7 @@ syntheticData <- function(jaspResults, dataset, options, state, ...) {
     )
 
     if (ncol(syn) > 0L) {
-      names(syn) <- selectedCols
+      names(syn) <- names(dat)
     }
 
     # -- Snap discrete-numeric columns back to observed values ----------------
@@ -510,12 +454,100 @@ syntheticData <- function(jaspResults, dataset, options, state, ...) {
     }
   }
 
+  syn
+}
+
+syntheticData <- function(jaspResults, dataset, options, state, ...) {
+  requestedCols <- options$variables
+  if (is.list(requestedCols))
+    requestedCols <- unlist(requestedCols, use.names = FALSE)
+  if (is.null(requestedCols))
+    requestedCols <- character(0)
+  requestedCols <- trimws(requestedCols)
+  requestedCols <- requestedCols[nzchar(requestedCols)]
+
+  # jaspResults keeps objects from the previous run until one of their
+  # dependencies changes, so every output must declare the options it uses.
+  synthDeps <- c("variables", "seed", "rowCountMode", "n", "synthpopMethod")
+
+  if (length(requestedCols) == 0L) {
+    if (requireNamespace("jaspBase", quietly = TRUE)) {
+      placeholder <- jaspBase::createJaspTable(title = "Variable Types")
+      placeholder$addColumnInfo(name = "variable", title = "Variable", type = "string")
+      placeholder$addColumnInfo(name = "type",     title = "Type",     type = "string")
+      placeholder$dependOn("variables")
+      placeholder$position <- 1
+      jaspResults[["variableTypes"]] <- placeholder
+    }
+    return(invisible())
+  }
+
+  # --- 1) Get data -----------------------------------------------------------
+  if (missing(dataset) || is.null(dataset)) {
+    if (requireNamespace("jaspBase", quietly = TRUE)) {
+      cols <- try(requestedCols, silent = TRUE)
+      dataset <- jaspBase::readDatasetToEnd(
+        columns = if (!inherits(cols, "try-error") && length(cols) > 0) cols else NULL
+      )
+    } else {
+      stop("Dataset not provided and jaspBase not available.")
+    }
+  }
+
+  selectedCols <- if (length(requestedCols) > 0) requestedCols else names(dataset)
+  selectedCols <- intersect(selectedCols, names(dataset))
+  dat <- dataset[, selectedCols, drop = FALSE]
+  if (ncol(dat) > 0L) {
+    names(dat) <- selectedCols
+  }
+
+  hasSynthpop <- requireNamespace("synthpop", quietly = TRUE)
+  if (!hasSynthpop) {
+    stop("The synthpop package is required to generate synthetic data.")
+  }
+
+  if (missing(state) || is.null(state) || !is.environment(state)) {
+    state <- new.env(parent = emptyenv())
+  }
+
+  # --- 2) Classify variables -------------------------------------------------
+  if (ncol(dat) == 0L) {
+    typeInfo <- data.frame(variable = character(), type = character(), stringsAsFactors = FALSE)
+  } else {
+    isNum <- vapply(dat, is.numeric, FUN.VALUE = logical(1))
+    typeInfo <- data.frame(
+      variable = names(dat),
+      type     = ifelse(isNum, "Continuous", "Categorical"),
+      stringsAsFactors = FALSE
+    )
+  }
+
+  # --- 3) Generate synthetic data --------------------------------------------
+  # Synthesis is the slow step, so its result is kept in a state object and
+  # reused when only display or export options change. The data are compared
+  # too, because they can change while the options stay the same.
+  seed   <- options$seed %||% 123L
+  cached <- jaspResults[["syntheticState"]]$object
+  reuse  <- !is.null(cached) && identical(cached$data, dat)
+  if (reuse) {
+    syn <- cached$syn
+  } else {
+    syn <- generate_synthetic(dat, options)
+    if (requireNamespace("jaspBase", quietly = TRUE)) {
+      synState <- jaspBase::createJaspState(object = list(data = dat, syn = syn))
+      synState$dependOn(synthDeps)
+      jaspResults[["syntheticState"]] <- synState
+    }
+  }
+
   # --- 4) Return results / preview ------------------------------------------
   if (requireNamespace("jaspBase", quietly = TRUE)) {
     preview <- jaspBase::createJaspTable(title = "Variable Types")
     preview$addColumnInfo(name = "variable", title = "Variable", type = "string")
     preview$addColumnInfo(name = "type",     title = "Type",     type = "string")
     preview$setData(typeInfo)
+    preview$dependOn(synthDeps)
+    preview$position <- 1
     jaspResults[["variableTypes"]]   <- preview
     jaspResults[["syntheticTypes"]]  <- typeInfo
 
@@ -531,6 +563,8 @@ syntheticData <- function(jaspResults, dataset, options, state, ...) {
       headRows[] <- lapply(headRows, function(x) if (is.factor(x)) as.character(x) else x)
       synPreview$setData(headRows)
     }
+    synPreview$dependOn(synthDeps)
+    synPreview$position <- 2
     jaspResults[["syntheticPreview"]] <- synPreview
 
     # -- Utility of the synthetic data ----------------------------------------
@@ -538,13 +572,19 @@ syntheticData <- function(jaspResults, dataset, options, state, ...) {
     showComparePlots <- isTRUE(options$comparisonPlots %||% TRUE)
     showOverall      <- isTRUE(options$overallUtility %||% FALSE) && ncol(syn) > 1L
 
+    # Output kept from the previous run is still valid if the synthetic data are
+    needed <- function(name) !reuse || is.null(jaspResults[[name]])
+    buildUtilityTable <- showUtilityTable && needed("utilityTable")
+    buildComparePlots <- showComparePlots && needed("comparisonPlots")
+    buildOverall      <- showOverall && needed("overallUtility")
+
     if (ncol(syn) > 0L && nrow(syn) > 0L &&
-        (showUtilityTable || showComparePlots || showOverall)) {
+        (buildUtilityTable || buildComparePlots || buildOverall)) {
       utilityData <- prepare_utility_data(dat, syn)
 
       compareResult <- NULL
       compareError  <- NULL
-      if (showUtilityTable || showComparePlots) {
+      if (buildUtilityTable || buildComparePlots) {
         compareResult <- tryCatch(
           compare_synthetic(utilityData$original, utilityData$synthetic),
           error = function(e) {
@@ -554,7 +594,7 @@ syntheticData <- function(jaspResults, dataset, options, state, ...) {
         )
       }
 
-      if (showUtilityTable) {
+      if (buildUtilityTable) {
         utilityTable <- jaspBase::createJaspTable(title = "Utility by Variable")
         utilityTable$addColumnInfo(name = "variable", title = "Variable", type = "string")
         utilityTable$addColumnInfo(name = "pMSE",     title = "pMSE",     type = "number", format = "sf:4")
@@ -566,6 +606,11 @@ syntheticData <- function(jaspResults, dataset, options, state, ...) {
           "S_pMSE is the pMSE divided by its expected value under a correct synthesis model;",
           "values near 1 indicate good utility and larger values indicate poorer utility."
         ))
+        if (ncol(syn) > 1L) {
+          utilityTable$addFootnote(
+            "This table compares each variable's distribution separately; use Overall utility to check relationships between variables."
+          )
+        }
         if (is.null(compareResult)) {
           utilityTable$setError(paste("Could not compute utility:", compareError))
         } else {
@@ -578,10 +623,12 @@ syntheticData <- function(jaspResults, dataset, options, state, ...) {
             stringsAsFactors = FALSE
           ))
         }
+        utilityTable$dependOn(c(synthDeps, "utilityTable"))
+        utilityTable$position <- 3
         jaspResults[["utilityTable"]] <- utilityTable
       }
 
-      if (showOverall) {
+      if (buildOverall) {
         overallTable <- jaspBase::createJaspTable(title = "Overall Utility")
         overallTable$addColumnInfo(name = "pMSE",   title = "pMSE",   type = "number", format = "sf:4")
         overallTable$addColumnInfo(name = "S_pMSE", title = "S_pMSE", type = "number", format = "dp:3")
@@ -601,10 +648,12 @@ syntheticData <- function(jaspResults, dataset, options, state, ...) {
         } else {
           overallTable$setData(data.frame(pMSE = overall$pMSE, S_pMSE = overall$S_pMSE))
         }
+        overallTable$dependOn(c(synthDeps, "overallUtility"))
+        overallTable$position <- 4
         jaspResults[["overallUtility"]] <- overallTable
       }
 
-      if (showComparePlots) {
+      if (buildComparePlots) {
         nPanelCols <- min(3L, ncol(syn))
         nPanelRows <- ceiling(ncol(syn) / nPanelCols)
         comparePlot <- jaspBase::createJaspPlot(
@@ -615,8 +664,10 @@ syntheticData <- function(jaspResults, dataset, options, state, ...) {
         if (is.null(compareResult)) {
           comparePlot$setError(paste("Could not create plots:", compareError))
         } else {
-          comparePlot$plotObject <- compareResult$plots
+          comparePlot$plotObject <- style_comparison_plot(compareResult$plots)
         }
+        comparePlot$dependOn(c(synthDeps, "comparisonPlots"))
+        comparePlot$position <- 5
         jaspResults[["comparisonPlots"]] <- comparePlot
       }
     }
@@ -630,6 +681,7 @@ syntheticData <- function(jaspResults, dataset, options, state, ...) {
     }
     if (!is.null(createSynDataset)) {
       synDataset <- createSynDataset(title = "Synthetic Dataset", data = syn)
+      synDataset$dependOn(synthDeps)
       jaspResults[["syntheticData"]] <- synDataset
     }
     jaspResults[["synthetic"]] <- syn
@@ -675,6 +727,8 @@ syntheticData <- function(jaspResults, dataset, options, state, ...) {
           title = "Export error",
           text  = paste("Failed to save synthetic dataset:", exportError)
         )
+        exportBlock$dependOn(c(synthDeps, "fileFull"))
+        exportBlock$position <- 6
         jaspResults[["syntheticExportError"]] <- exportBlock
       }
     } else if (!is.null(state$fileFull) && nzchar(state$fileFull)) {

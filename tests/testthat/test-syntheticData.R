@@ -53,13 +53,42 @@ test_that("synthesize_single_column: numeric stays within observed range", {
   expect_true(all(out >= 0.0 & out <= 3.0))
 })
 
+test_that("synthesize_single_column: keeps skew and missing values", {
+  set.seed(6)
+  col <- c(stats::rexp(900), rep(NA, 100))
+  out <- syn_single(col, n = 1000L)
+  expect_true(all(out %in% col))
+  expect_true(mean(is.na(out)) > 0.05 && mean(is.na(out)) < 0.15)
+  # A normal draw clamped to the range would pile up on the minimum
+  expect_true(mean(out == min(col, na.rm = TRUE), na.rm = TRUE) < 0.02)
+})
+
+test_that("synthesize_single_column: NaN comes back as NA", {
+  out <- syn_single(c(1, 2, NaN, NaN), n = 50L)
+  expect_true(anyNA(out))
+  expect_false(any(is.nan(out)))
+})
+
 test_that("synthesize_single_column: constant column returns constant output", {
   col <- c(7.0, 7.0, 7.0)
   out <- syn_single(col, n = 10L)
   expect_true(all(out == 7.0))
 })
 
-syn_main <- getFromNamespace("syntheticData", "jaspSyntheticData")
+# dependOn() only works once jaspBase knows the analysis options, which JASP
+# sets before every run. Direct calls have to do the same.
+as_json <- function(x) as.character(jsonlite::toJSON(x, auto_unbox = TRUE))
+
+new_jasp_results <- function(options) {
+  cpp <- jaspBase:::create_cpp_jaspResults("test", NULL)
+  cpp$setOptions(as_json(options))
+  cpp
+}
+
+syn_main <- function(results, dataset, options) {
+  new_jasp_results(options)
+  getFromNamespace("syntheticData", "jaspSyntheticData")(results, dataset, options = options)
+}
 
 test_that("syntheticData returns early with no variables selected", {
   results <- make_results_env()
@@ -276,4 +305,102 @@ test_that("NaN values in numeric columns do not break synthesis", {
     variables = names(ds), seed = 42L, comparisonPlots = FALSE
   )))
   expect_equal(nrow(results[["synthetic"]]), n)
+})
+
+test_that("outputs are dropped when an option they depend on changes", {
+  work <- tempfile()
+  dir.create(work)
+  old <- setwd(work)
+  on.exit(setwd(old))
+
+  ds      <- utility_dataset()
+  outputs <- c("variableTypes", "syntheticPreview", "utilityTable", "overallUtility")
+  options <- list(
+    variables = names(ds), seed = 42L, rowCountMode = "same", n = 100L,
+    synthpopMethod = "cart", utilityTable = TRUE, overallUtility = TRUE,
+    comparisonPlots = FALSE, fileFull = ""
+  )
+
+  # Run once, then change options the way JASP does before the next run
+  kept_after <- function(change) {
+    cpp     <- new_jasp_results(options)
+    results <- jaspBase:::jaspResultsR$new(cpp)
+    getFromNamespace("syntheticData", "jaspSyntheticData")(results, ds, options = options)
+    cpp$prepareForWriting()
+    cpp$complete()
+    cpp$changeOptions(as_json(utils::modifyList(options, change)))
+    outputs[vapply(outputs, function(x) !is.null(results[[x]]), logical(1))]
+  }
+
+  expect_equal(kept_after(list()), outputs)
+  expect_equal(kept_after(list(utilityTable = FALSE)), setdiff(outputs, "utilityTable"))
+  expect_equal(kept_after(list(overallUtility = FALSE)), setdiff(outputs, "overallUtility"))
+  expect_equal(kept_after(list(variables = list())), character(0))
+})
+
+test_that("every synthesis method handles ordinal variables and keeps their order", {
+  # The ordinal column must not be last: that is where syn.ctree() fails
+  ds <- utility_dataset()
+  set.seed(5)
+  ds <- cbind(age = factor(sample(18:25, nrow(ds), replace = TRUE), ordered = TRUE), ds)
+
+  for (method in c("cart", "ctree", "parametric")) {
+    results <- make_results_env()
+    syn_main(results, ds, options = list(
+      variables = names(ds), seed = 42L, synthpopMethod = method,
+      comparisonPlots = FALSE
+    ))
+    age <- results[["synthetic"]]$age
+    expect_true(is.ordered(age), info = method)
+    expect_equal(levels(age), levels(ds$age), info = method)
+  }
+})
+
+test_that("synthetic data are reused until the data or synthesis options change", {
+  work <- tempfile()
+  dir.create(work)
+  old <- setwd(work)
+  on.exit(setwd(old))
+
+  ds      <- utility_dataset()
+  options <- list(
+    variables = names(ds), seed = 42L, rowCountMode = "same", n = 100L,
+    synthpopMethod = "cart", utilityTable = TRUE, overallUtility = FALSE,
+    comparisonPlots = FALSE, fileFull = ""
+  )
+  cpp     <- new_jasp_results(options)
+  results <- jaspBase:::jaspResultsR$new(cpp)
+  run <- function(change = list(), data = ds) {
+    options <<- utils::modifyList(options, change)
+    cpp$changeOptions(as_json(options))
+    getFromNamespace("syntheticData", "jaspSyntheticData")(results, data, options = options)
+  }
+
+  generate <- getFromNamespace("generate_synthetic", "jaspSyntheticData")
+  calls    <- 0L
+  testthat::local_mocked_bindings(
+    generate_synthetic = function(...) {
+      calls <<- calls + 1L
+      generate(...)
+    },
+    .package = "jaspSyntheticData"
+  )
+
+  run()
+  expect_equal(calls, 1L)
+
+  csv <- file.path(work, "synthetic.csv")
+  run(list(overallUtility = TRUE, fileFull = csv))
+  run(list(utilityTable = FALSE))
+  expect_equal(calls, 1L)
+  expect_equal(nrow(utils::read.csv(csv)), nrow(ds))
+  expect_false(is.null(results[["overallUtility"]]))
+
+  run(list(seed = 43L))
+  expect_equal(calls, 2L)
+
+  changed      <- ds
+  changed$x[1] <- changed$x[1] + 1
+  run(data = changed)
+  expect_equal(calls, 3L)
 })
