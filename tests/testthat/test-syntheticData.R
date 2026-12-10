@@ -59,7 +59,20 @@ test_that("synthesize_single_column: constant column returns constant output", {
   expect_true(all(out == 7.0))
 })
 
-syn_main <- getFromNamespace("syntheticData", "jaspSyntheticData")
+# dependOn() only works once jaspBase knows the analysis options, which JASP
+# sets before every run. Direct calls have to do the same.
+as_json <- function(x) as.character(jsonlite::toJSON(x, auto_unbox = TRUE))
+
+new_jasp_results <- function(options) {
+  cpp <- jaspBase:::create_cpp_jaspResults("test", NULL)
+  cpp$setOptions(as_json(options))
+  cpp
+}
+
+syn_main <- function(results, dataset, options) {
+  new_jasp_results(options)
+  getFromNamespace("syntheticData", "jaspSyntheticData")(results, dataset, options = options)
+}
 
 test_that("syntheticData returns early with no variables selected", {
   results <- make_results_env()
@@ -276,4 +289,35 @@ test_that("NaN values in numeric columns do not break synthesis", {
     variables = names(ds), seed = 42L, comparisonPlots = FALSE
   )))
   expect_equal(nrow(results[["synthetic"]]), n)
+})
+
+test_that("outputs are dropped when an option they depend on changes", {
+  work <- tempfile()
+  dir.create(work)
+  old <- setwd(work)
+  on.exit(setwd(old))
+
+  ds      <- utility_dataset()
+  outputs <- c("variableTypes", "syntheticPreview", "utilityTable", "overallUtility")
+  options <- list(
+    variables = names(ds), seed = 42L, rowCountMode = "same", n = 100L,
+    synthpopMethod = "cart", utilityTable = TRUE, overallUtility = TRUE,
+    comparisonPlots = FALSE, fileFull = ""
+  )
+
+  # Run once, then change options the way JASP does before the next run
+  kept_after <- function(change) {
+    cpp     <- new_jasp_results(options)
+    results <- jaspBase:::jaspResultsR$new(cpp)
+    getFromNamespace("syntheticData", "jaspSyntheticData")(results, ds, options = options)
+    cpp$prepareForWriting()
+    cpp$complete()
+    cpp$changeOptions(as_json(utils::modifyList(options, change)))
+    outputs[vapply(outputs, function(x) !is.null(results[[x]]), logical(1))]
+  }
+
+  expect_equal(kept_after(list()), outputs)
+  expect_equal(kept_after(list(utilityTable = FALSE)), setdiff(outputs, "utilityTable"))
+  expect_equal(kept_after(list(overallUtility = FALSE)), setdiff(outputs, "overallUtility"))
+  expect_equal(kept_after(list(variables = list())), character(0))
 })

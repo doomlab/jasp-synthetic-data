@@ -332,11 +332,16 @@ syntheticData <- function(jaspResults, dataset, options, state, ...) {
   requestedCols <- trimws(requestedCols)
   requestedCols <- requestedCols[nzchar(requestedCols)]
 
+  # jaspResults keeps objects from the previous run until one of their
+  # dependencies changes, so every output must declare the options it uses.
+  synthDeps <- c("variables", "seed", "rowCountMode", "n", "synthpopMethod")
+
   if (length(requestedCols) == 0L) {
     if (requireNamespace("jaspBase", quietly = TRUE)) {
       placeholder <- jaspBase::createJaspTable(title = "Variable Types")
-      placeholder$addColumnInfo(name = "info", title = "Info", type = "string")
-      placeholder$setData(data.frame(info = "No variables selected. Please select at least one variable."))
+      placeholder$addColumnInfo(name = "variable", title = "Variable", type = "string")
+      placeholder$addColumnInfo(name = "type",     title = "Type",     type = "string")
+      placeholder$dependOn("variables")
       jaspResults[["variableTypes"]] <- placeholder
     }
     return(invisible())
@@ -516,6 +521,7 @@ syntheticData <- function(jaspResults, dataset, options, state, ...) {
     preview$addColumnInfo(name = "variable", title = "Variable", type = "string")
     preview$addColumnInfo(name = "type",     title = "Type",     type = "string")
     preview$setData(typeInfo)
+    preview$dependOn(synthDeps)
     jaspResults[["variableTypes"]]   <- preview
     jaspResults[["syntheticTypes"]]  <- typeInfo
 
@@ -531,6 +537,7 @@ syntheticData <- function(jaspResults, dataset, options, state, ...) {
       headRows[] <- lapply(headRows, function(x) if (is.factor(x)) as.character(x) else x)
       synPreview$setData(headRows)
     }
+    synPreview$dependOn(synthDeps)
     jaspResults[["syntheticPreview"]] <- synPreview
 
     # -- Utility of the synthetic data ----------------------------------------
@@ -578,6 +585,7 @@ syntheticData <- function(jaspResults, dataset, options, state, ...) {
             stringsAsFactors = FALSE
           ))
         }
+        utilityTable$dependOn(c(synthDeps, "utilityTable"))
         jaspResults[["utilityTable"]] <- utilityTable
       }
 
@@ -601,6 +609,7 @@ syntheticData <- function(jaspResults, dataset, options, state, ...) {
         } else {
           overallTable$setData(data.frame(pMSE = overall$pMSE, S_pMSE = overall$S_pMSE))
         }
+        overallTable$dependOn(c(synthDeps, "overallUtility"))
         jaspResults[["overallUtility"]] <- overallTable
       }
 
@@ -617,6 +626,7 @@ syntheticData <- function(jaspResults, dataset, options, state, ...) {
         } else {
           comparePlot$plotObject <- compareResult$plots
         }
+        comparePlot$dependOn(c(synthDeps, "comparisonPlots"))
         jaspResults[["comparisonPlots"]] <- comparePlot
       }
     }
@@ -630,6 +640,7 @@ syntheticData <- function(jaspResults, dataset, options, state, ...) {
     }
     if (!is.null(createSynDataset)) {
       synDataset <- createSynDataset(title = "Synthetic Dataset", data = syn)
+      synDataset$dependOn(synthDeps)
       jaspResults[["syntheticData"]] <- synDataset
     }
     jaspResults[["synthetic"]] <- syn
@@ -675,6 +686,7 @@ syntheticData <- function(jaspResults, dataset, options, state, ...) {
           title = "Export error",
           text  = paste("Failed to save synthetic dataset:", exportError)
         )
+        exportBlock$dependOn(c(synthDeps, "fileFull"))
         jaspResults[["syntheticExportError"]] <- exportBlock
       }
     } else if (!is.null(state$fileFull) && nzchar(state$fileFull)) {
