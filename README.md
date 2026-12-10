@@ -22,7 +22,7 @@ Utility is computed on the final synthetic dataset, so the measures describe the
 4. Within each combination of categorical values, numeric columns are rescaled so their means and standard deviations match the original data, and values are kept within the observed range. Columns that contain only whole numbers in the original data (such as ages or rating scales) are rounded back to whole numbers.
 5. Discrete numeric columns are snapped back to observed values.
 
-A single selected variable is generated without synthpop by sampling from its observed distribution.
+A single selected variable is generated without synthpop by sampling its observed values with replacement, including missing values. The synthetic column therefore contains real values from the original data, so check for rare or identifying values before sharing it.
 
 ## Options
 

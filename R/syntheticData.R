@@ -34,38 +34,14 @@ clamp_numeric <- function(values, reference) {
 
 #' Generate synthetic data for a single column without synthpop.
 #'
-#' - Categorical / factor / character: sample with observed category probabilities.
-#' - Integer: round-sample from Normal(mean, sd), clamped to observed [min, max].
-#' - Numeric: sample from Normal(mean, sd), clamped to observed [min, max].
+#' Samples the observed entries with replacement, as synthpop does for the
+#' first variable it synthesizes. This keeps the shape of the distribution,
+#' the column type, and (in expectation) the proportion of missing values.
 synthesize_single_column <- function(col_data, n, seed = 123L) {
   set.seed(seed)
-  values <- col_data[!is.na(col_data)]
-
-  if (is.factor(col_data) || is.character(col_data) || is.logical(col_data)) {
-    tbl   <- table(values)
-    probs <- as.numeric(tbl) / sum(tbl)
-    out   <- sample(names(tbl), size = n, replace = TRUE, prob = probs)
-    if (is.factor(col_data)) {
-      out <- factor(out, levels = levels(col_data), ordered = is.ordered(col_data))
-    } else if (is.logical(col_data)) {
-      out <- as.logical(out)
-    }
-    return(out)
-  }
-
-  mu  <- mean(values, na.rm = TRUE)
-  sdev <- stats::sd(values, na.rm = TRUE)
-  lo  <- min(values, na.rm = TRUE)
-  hi  <- max(values, na.rm = TRUE)
-
-  if (is.na(sdev) || sdev == 0) {
-    out <- rep(mu, n)
-  } else {
-    out <- stats::rnorm(n, mean = mu, sd = sdev)
-  }
-  out <- pmin(pmax(out, lo), hi)
-
-  if (is.integer(col_data)) as.integer(round(out)) else out
+  out <- col_data[sample.int(length(col_data), size = n, replace = TRUE)]
+  if (is.numeric(out)) out[is.nan(out)] <- NA  # report NaN as ordinary missing
+  out
 }
 
 #' Prepare a data.frame for synthpop

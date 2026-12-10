@@ -53,6 +53,22 @@ test_that("synthesize_single_column: numeric stays within observed range", {
   expect_true(all(out >= 0.0 & out <= 3.0))
 })
 
+test_that("synthesize_single_column: keeps skew and missing values", {
+  set.seed(6)
+  col <- c(stats::rexp(900), rep(NA, 100))
+  out <- syn_single(col, n = 1000L)
+  expect_true(all(out %in% col))
+  expect_true(mean(is.na(out)) > 0.05 && mean(is.na(out)) < 0.15)
+  # A normal draw clamped to the range would pile up on the minimum
+  expect_true(mean(out == min(col, na.rm = TRUE), na.rm = TRUE) < 0.02)
+})
+
+test_that("synthesize_single_column: NaN comes back as NA", {
+  out <- syn_single(c(1, 2, NaN, NaN), n = 50L)
+  expect_true(anyNA(out))
+  expect_false(any(is.nan(out)))
+})
+
 test_that("synthesize_single_column: constant column returns constant output", {
   col <- c(7.0, 7.0, 7.0)
   out <- syn_single(col, n = 10L)
