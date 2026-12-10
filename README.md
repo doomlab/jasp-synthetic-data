@@ -19,7 +19,7 @@ Utility is computed on the final synthetic dataset, so the measures describe the
 1. Character columns are converted to factors, and numeric columns with few distinct values (5 or fewer) are treated as categorical.
 2. `synthpop::syn()` generates several synthetic datasets with the chosen method.
 3. One synthetic dataset is selected at random and kept whole, so every row's values come from the same synthesis draw.
-4. Within each combination of categorical values, numeric columns are rescaled so their means and standard deviations match the original data, and values are kept within the observed range. Columns that contain only whole numbers in the original data (such as ages or rating scales) are rounded back to whole numbers.
+4. Within each combination of categorical values, numeric columns are rescaled toward the means and standard deviations of the original data, and values are kept within the observed range. Columns that contain only whole numbers in the original data (such as ages or rating scales) are then rounded back to whole numbers. The match is approximate: keeping values in range and rounding can both move the means and standard deviations away from the original ones.
 5. Discrete numeric columns are snapped back to observed values.
 
 A single selected variable is generated without synthpop by sampling its observed values with replacement, including missing values. The synthetic column therefore contains real values from the original data, so check for rare or identifying values before sharing it.
