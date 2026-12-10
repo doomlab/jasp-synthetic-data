@@ -13,6 +13,7 @@ Form {
         AvailableVariablesList { name: "allVariables" }
 
         AssignedVariablesList {
+            id: assignedVariables
             name: "variables"    // -> options$variables in R
             label: qsTr("Variables")
             info: qsTr("Columns copied here will be simulated.")
@@ -91,6 +92,7 @@ Form {
             CheckBox {
                 name: "overallUtility"     // -> options$overallUtility
                 label: qsTr("Overall utility")
+                enabled: assignedVariables.count > 1
                 checked: false
                 info: qsTr("pMSE and S_pMSE from a model using all variables at once, which checks whether relationships between variables are preserved. Requires at least two variables and can be slow for large datasets.")
             }
