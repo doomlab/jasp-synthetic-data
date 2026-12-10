@@ -578,7 +578,8 @@ syntheticData <- function(jaspResults, dataset, options, state, ...) {
           "pMSE is the propensity score mean squared error from a model that tries to",
           "distinguish original from synthetic values; values near 0 indicate high utility.",
           "S_pMSE is the pMSE divided by its expected value under a correct synthesis model;",
-          "values near 1 indicate good utility and larger values indicate poorer utility."
+          "values near 1 indicate good utility and larger values indicate poorer utility.",
+          "This table compares each variable's distribution separately; use Overall utility to check relationships between variables."
         ))
         if (is.null(compareResult)) {
           utilityTable$setError(paste("Could not compute utility:", compareError))

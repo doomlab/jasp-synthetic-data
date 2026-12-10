@@ -78,7 +78,7 @@ Form {
                 name: "utilityTable"       // -> options$utilityTable
                 label: qsTr("Utility by variable (pMSE)")
                 checked: true
-                info: qsTr("Table of the propensity score mean squared error (pMSE) and standardized pMSE (S_pMSE) for each variable. S_pMSE values near 1 indicate good utility.")
+                info: qsTr("Table of the propensity score mean squared error (pMSE) and standardized pMSE (S_pMSE) for each variable. S_pMSE values near 1 indicate good utility. Each variable is compared separately; use Overall utility to check relationships between variables.")
             }
 
             CheckBox {

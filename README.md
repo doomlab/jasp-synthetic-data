@@ -7,7 +7,7 @@ jaspSyntheticData is a JASP module for generating synthetic versions of a datase
 ## Highlights
 
 - **Synthesis with synthpop.** Each variable is generated from the variables before it, using CART (the synthpop default), conditional trees, or parametric models chosen by variable type.
-- **Utility by variable.** A table of the propensity score mean squared error (pMSE) and standardized pMSE (S_pMSE) for each variable. pMSE values near 0 and S_pMSE values near 1 indicate good utility.
+- **Utility by variable.** A table of the propensity score mean squared error (pMSE) and standardized pMSE (S_pMSE) for each variable. pMSE values near 0 and S_pMSE values near 1 indicate good utility. Each variable is compared separately, so this table does not check relationships between variables; use Overall utility for that.
 - **Distribution comparison plots.** One figure comparing the original and synthetic distributions of every selected variable.
 - **Overall utility (optional).** pMSE and S_pMSE from a model using all variables at once, which checks whether relationships between variables are preserved.
 - **Export.** Save the synthetic dataset as a CSV file with the variable names shown in JASP.
@@ -52,7 +52,7 @@ To load it in JASP during development, see [Adding your own modules to JASP](htt
 1. Open a dataset in JASP and choose **Synthetic Data** from the module menu.
 2. Move the variables you want to synthesize into the **Variables** box.
 3. Set the seed, synthesis method, and any other options.
-4. Check the utility table and comparison plots to judge whether the synthetic data are close enough to the original for your purpose.
+4. Check the utility table and comparison plots to judge whether each variable's distribution is close enough to the original for your purpose. These look at one variable at a time, so also turn on Overall utility if relationships between variables matter.
 5. Under **Save synthetic dataset**, pick a file path to export the CSV.
 
 ## Development
